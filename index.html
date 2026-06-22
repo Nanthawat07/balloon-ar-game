@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🚀 Balloon Force Challenge AR 🎈</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;600;800&display=swap');
+
+        body {
+            font-family: 'Kanit', sans-serif;
+            margin: 0;
+            overflow: hidden;
+            background-color: #0f172a;
+            user-select: none;
+        }
+
+        /* Glassmorphism - ใส่ (สำหรับหน้าจออื่น) */
+        .glass {
+            background: rgba(255, 255, 255, 0.15);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.3);
+        }
+
+        /* ทึบสำหรับหน้า start/end */
+        .glass-dark {
+            background: rgba(15, 23, 42, 0.85);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        /* === พื้นหลัง HUD ทึบมากขึ้น === */
+        .hud-panel {
+            background: rgba(10, 18, 40, 0.92);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 1.5px solid rgba(99, 179, 237, 0.5);
+            box-shadow: 0 4px 24px rgba(0,0,0,0.6), 0 0 0 1px rgba(255,255,255,0.05);
+        }
+
+        /* === กล่องคำถาม: พื้นหลังทึบเข้มสนิท === */
+        .question-panel {
+            background: rgba(7, 14, 35, 0.96);
+            border: 2px solid rgba(96, 165, 250, 0.7);
+            box-shadow: 0 8px 32px rgba(0,0,0,0.8), 0 0 20px rgba(59, 130, 246, 0.2);
+        }
+
+        /* Video / Canvas Positioning */
+        #videoElement, #outputCanvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            object-fit: cover;
+            transform: scaleX(-1);
+            z-index: 1;
+        }
+        #outputCanvas { z-index: 2; pointer-events: none; }
+        
+        #uiLayer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 10;
+            display: flex;
+            flex-direction: column;
+            pointer-events: none;
+        }
+
+        /* Balloon Styles */
+        .balloon-container {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 10px;
+            box-sizing: border-box;
+        }
+
+        .balloon {
+            position: relative;
+            width: 100%;
+            height: 160px;
+            border-radius: 50% 50% 50% 50% / 40% 40% 60% 60%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            color: white;
+            font-size: 1.15rem;
+            font-weight: 700;
+            /* ตัวอักษรชัดขึ้นด้วย text shadow หนา */
+            text-shadow: 
+                0 0 6px rgba(0,0,0,0.9),
+                1px 1px 0 rgba(0,0,0,0.8),
+                -1px -1px 0 rgba(0,0,0,0.6),
+                2px 2px 4px rgba(0,0,0,0.7);
+            box-shadow: inset -10px -10px 20px rgba(0,0,0,0.25), 0 10px 15px rgba(0,0,0,0.3);
+            transition: all 0.2s;
+            padding: 20px 16px;
+        }
+
+        .balloon::after {
+            content: "";
+            position: absolute;
+            bottom: -8px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 0;
+            height: 0;
+            border-left: 8px solid transparent;
+            border-right: 8px solid transparent;
+            border-bottom: 12px solid inherit;
+        }
+
+        .balloon.hovered {
+            filter: brightness(1.2);
+            box-shadow: inset -10px -10px 20px rgba(0,0,0,0.2), 0 0 30px rgba(255,255,255,0.8);
+            transform: scale(1.05);
+        }
+
+        .balloon.pop {
+            animation: popAnim 0.3s forwards;
+        }
+
+        .balloon.deflate {
+            animation: deflateAnim 0.5s forwards;
+        }
+
+        @keyframes popAnim {
+            0% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.5); opacity: 0.8; }
+            100% { transform: scale(0); opacity: 0; }
+        }
+
+        @keyframes deflateAnim {
+            0% { transform: scale(1); }
+            20% { transform: scale(1.1) rotate(5deg); }
+            40% { transform: scale(0.9) rotate(-5deg); }
+            60% { transform: scale(1.05) rotate(3deg); }
+            80% { transform: scale(0.95); opacity: 0.7;}
+            100% { transform: scale(1); opacity: 1; filter: grayscale(50%);}
+        }
+
+        /* Feedback Text */
+        #feedbackText {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 4rem;
+            font-weight: 800;
+            color: #fff;
+            text-shadow: 0 0 20px rgba(0,0,0,0.8), 2px 2px 0 #000;
+            opacity: 0;
+            z-index: 50;
+            pointer-events: none;
+            transition: opacity 0.3s, transform 0.3s;
+        }
+        #feedbackText.show {
+            opacity: 1;
+            transform: translate(-50%, -60%);
+        }
+
+        .stem-icon {
+            position: absolute;
+            font-size: 3rem;
+            opacity: 0.3;
+            z-index: 5;
+            pointer-events: none;
+        }
+
+        .screen {
+            display: none;
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 20;
+            pointer-events: auto;
+        }
+        .screen.active { display: flex; }
+
+    </style>
+</head>
+<body>
+
+    <video id="videoElement" autoplay playsinline></video>
+    <canvas id="outputCanvas"></canvas>
+
+    <!-- STEM Decorations -->
+    <div class="stem-icon" style="top: 10%; left: 5%;">🚀</div>
+    <div class="stem-icon" style="top: 80%; left: 10%;">⚙️</div>
+    <div class="stem-icon" style="top: 15%; right: 10%;">🧪</div>
+    <div class="stem-icon" style="top: 75%; right: 8%;">🧲</div>
+    <div class="stem-icon" style="top: 50%; left: 2%;">🎈</div>
+    <div class="stem-icon" style="top: 40%; right: 3%;">💡</div>
+
+    <!-- START SCREEN -->
+    <div id="startScreen" class="screen active flex-col items-center justify-center glass-dark">
+        <h1 class="text-6xl md:text-7xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-blue-500 to-purple-500 mb-4 text-center drop-shadow-lg">
+            🚀 Balloon Force Challenge 🎈
+        </h1>
+        <h2 class="text-2xl md:text-3xl font-semibold text-white mb-8 text-center">เกม AR วิทยาศาสตร์: แรงและการเคลื่อนที่</h2>
+        
+        <div class="glass p-6 rounded-2xl max-w-xl text-white text-lg mb-8 shadow-xl">
+            <h3 class="text-xl font-bold text-yellow-300 mb-2">🎮 วิธีเล่น:</h3>
+            <ul class="list-disc pl-6 space-y-2">
+                <li>เปิดกล้องและถอยห่างจากหน้าจอเล็กน้อย</li>
+                <li>ใช้ <b>"ปลายนิ้วชี้"</b> ของคุณเป็นเคอร์เซอร์ (มีวงแสงปรากฏ)</li>
+                <li>เลื่อนนิ้วไปแตะที่ <b>"ลูกโป่งคำตอบ"</b> ค้างไว้ 1 วินาทีเพื่อเลือก</li>
+                <li>สะสมคะแนนจากคำถามทั้งหมด 10 ข้อ!</li>
+            </ul>
+        </div>
+
+        <button id="startBtn" class="px-10 py-4 bg-gradient-to-r from-green-400 to-blue-500 text-white text-3xl font-bold rounded-full shadow-[0_0_20px_rgba(74,222,128,0.6)] hover:scale-105 hover:shadow-[0_0_30px_rgba(74,222,128,0.8)] transition-all cursor-pointer pointer-events-auto">
+            เริ่มเกมเลย! 🎬
+        </button>
+        <p id="loadingText" class="text-yellow-300 mt-4 font-semibold hidden animate-pulse">กำลังโหลดระบบ AR...</p>
+    </div>
+
+    <!-- GAME UI LAYER -->
+    <div id="uiLayer" class="hidden">
+        
+        <!-- HUD Top -->
+        <div class="flex justify-between items-start w-full p-4 md:p-6">
+            <!-- Top Left: Score & Progress -->
+            <div class="hud-panel px-6 py-3 rounded-2xl flex flex-col">
+                <div class="text-white text-lg font-semibold tracking-wide">
+                    คะแนน: <span id="scoreDisplay" class="text-4xl font-bold text-yellow-300 ml-2">100</span>
+                </div>
+                <div class="text-cyan-200 font-medium mt-1">
+                    ข้อที่ <span id="questionNumDisplay" class="text-xl font-bold text-white mx-1">1</span> / 10
+                </div>
+            </div>
+
+            <!-- Top Right: Stats -->
+            <div class="hud-panel px-6 py-3 rounded-2xl flex flex-col text-right">
+                <div class="text-white text-sm font-medium">
+                    ความแม่นยำ: <span id="accuracyDisplay" class="text-xl font-bold text-green-300 ml-1">100%</span>
+                </div>
+                <div class="text-pink-200 text-sm mt-1">
+                    ตอบผิด: <span id="mistakeDisplay" class="font-bold text-white ml-1">0</span> ครั้ง
+                </div>
+            </div>
+        </div>
+
+        <!-- Question Area - พื้นหลังทึบสนิท -->
+        <div class="flex-1 flex flex-col items-center justify-start pt-2 px-4 md:px-20 w-full max-w-5xl mx-auto">
+            <div class="question-panel w-full rounded-3xl p-6 md:p-8 text-center">
+                <!-- แถบสีด้านบนเพื่อเน้นกล่อง -->
+                <div class="flex items-center justify-center gap-3 mb-3">
+                    <div class="h-1 flex-1 rounded-full bg-gradient-to-r from-transparent to-blue-500 opacity-60"></div>
+                    <span class="text-blue-300 text-sm font-semibold tracking-widest uppercase">คำถาม</span>
+                    <div class="h-1 flex-1 rounded-full bg-gradient-to-l from-transparent to-blue-500 opacity-60"></div>
+                </div>
+                <h2 id="questionText" class="text-2xl md:text-4xl font-bold text-white leading-tight" style="text-shadow: 0 2px 8px rgba(0,0,0,0.8);">
+                    กำลังโหลดคำถาม...
+                </h2>
+            </div>
+        </div>
+
+        <!-- Options Area - 2x2 Grid -->
+        <div class="w-full pb-10 px-4 flex justify-center items-end">
+            <div class="grid grid-cols-2 gap-6 md:gap-12 w-full max-w-3xl">
+                <div class="balloon-container" id="container-0">
+                    <div id="btn-0" class="balloon bg-gradient-to-br from-red-400 to-red-700" style="border-bottom-color: #dc2626;" data-index="0">A</div>
+                </div>
+                <div class="balloon-container" id="container-1">
+                    <div id="btn-1" class="balloon bg-gradient-to-br from-blue-400 to-blue-700" style="border-bottom-color: #2563eb;" data-index="1">B</div>
+                </div>
+                <div class="balloon-container" id="container-2">
+                    <div id="btn-2" class="balloon bg-gradient-to-br from-green-400 to-green-700" style="border-bottom-color: #16a34a;" data-index="2">C</div>
+                </div>
+                <div class="balloon-container" id="container-3">
+                    <div id="btn-3" class="balloon bg-gradient-to-br from-yellow-400 to-orange-500" style="border-bottom-color: #ca8a04;" data-index="3">D</div>
+                </div>
+            </div>
+        </div>
+
+        <div id="feedbackText">ถูกต้อง! 🎉</div>
+    </div>
+
+    <!-- END SCREEN -->
+    <div id="endScreen" class="screen flex-col items-center justify-center glass-dark">
+        <h1 class="text-5xl md:text-6xl font-extrabold text-yellow-300 mb-2 text-center drop-shadow-[0_0_15px_rgba(253,224,71,0.5)]">
+            สรุปผลการสำรวจ!
+        </h1>
+        <h2 id="rankDisplay" class="text-3xl md:text-5xl font-bold text-white mb-8 text-center drop-shadow-md">
+            🏆 นักวิทยาศาสตร์อัจฉริยะ
+        </h2>
+        
+        <div class="glass p-8 rounded-3xl w-full max-w-lg shadow-2xl mb-8 border-2 border-cyan-400">
+            <div class="grid grid-cols-2 gap-y-6 text-xl md:text-2xl font-medium text-white">
+                <div class="text-gray-300">คะแนนรวม:</div>
+                <div class="text-right text-yellow-400 font-bold text-4xl" id="finalScore">100</div>
+                
+                <div class="text-gray-300">ตอบถูก (ข้อ):</div>
+                <div class="text-right text-green-400 font-bold">10 / 10</div>
+                
+                <div class="text-gray-300">ตอบผิดพลาด:</div>
+                <div class="text-right text-red-400 font-bold"><span id="finalMistakes">0</span> ครั้ง</div>
+                
+                <div class="text-gray-300">อัตราความสำเร็จ:</div>
+                <div class="text-right text-cyan-300 font-bold" id="finalAccuracy">100%</div>
+            </div>
+        </div>
+
+        <button id="restartBtn" class="px-10 py-4 bg-gradient-to-r from-purple-500 to-pink-500 text-white text-2xl font-bold rounded-full shadow-[0_0_20px_rgba(217,70,239,0.6)] hover:scale-105 transition-all cursor-pointer pointer-events-auto">
+            🔄 เล่นใหม่อีกครั้ง
+        </button>
+    </div>
+
+    <script>
+        const questionBank = [
+            { q: "การออกแรงเตะฟุตบอล เป็นการใช้แรงชนิดใด?", opts: ["แรงผลัก", "แรงดึง", "แรงแม่เหล็ก", "แรงโน้มถ่วง"], ans: 0 },
+            { q: "ข้อใดคือความหมายของ 'แรงดึง' ?", opts: ["ดันสิ่งของให้ออกห่างตัว", "ดึงสิ่งของเข้าหาตัว", "ปล่อยของตกพื้น", "ทำให้วัตถุหยุดนิ่ง"], ans: 1 },
+            { q: "รถพลังลูกโป่งเคลื่อนที่ไปข้างหน้าได้เพราะอะไร?", opts: ["แรงโน้มถ่วงของโลก", "ลมพัดจากด้านหลัง", "แรงดันอากาศที่พ่นออกจากลูกโป่ง", "แรงเสียดทานของล้อ"], ans: 2 },
+            { q: "แรงเสียดทาน มีทิศทางอย่างไรกับการเคลื่อนที่?", opts: ["ทิศทางเดียวกัน", "ทิศทางตรงกันข้าม", "ตั้งฉากกับการเคลื่อนที่", "ไม่มีทิศทางแน่นอน"], ans: 1 },
+            { q: "พื้นผิวชนิดใด ทำให้รถพลังลูกโป่งวิ่งได้ไกลที่สุด?", opts: ["พื้นทราย", "พื้นหญ้า", "พื้นพรม", "พื้นกระเบื้องเรียบ"], ans: 3 },
+            { q: "หากต้องการให้รถพลังลูกโป่งวิ่งเร็วขึ้น ควรทำอย่างไร?", opts: ["เป่าลูกโป่งให้ใหญ่ขึ้น", "เพิ่มน้ำหนักให้รถ", "ใช้ล้อที่ฝืดมากๆ", "เจาะรูลูกโป่งหลายๆ รู"], ans: 0 },
+            { q: "ข้อใดเป็นการลดแรงเสียดทาน?", opts: ["ใส่รองเท้าสตั๊ดเตะบอล", "หยอดน้ำมันหล่อลื่นที่บานพับประตู", "ทำดอกยางรถยนต์", "ใช้แผ่นกันลื่นในห้องน้ำ"], ans: 1 },
+            { q: "เมื่ออากาศถูกบีบอัดในลูกโป่งและปล่อยออก จะเกิดแรงที่เรียกว่าอะไร?", opts: ["แรงดันอากาศ", "แรงไฟฟ้า", "แรงโน้มถ่วง", "แรงแม่เหล็ก"], ans: 0 },
+            { q: "การออกแบบรถพลังลูกโป่ง ข้อใดสำคัญที่สุดเพื่อให้วิ่งได้ตรง?", opts: ["สีสันสวยงาม", "ขนาดของลูกโป่ง", "การตั้งศูนย์ล้อให้ขนานกัน", "น้ำหนักของตัวรถ"], ans: 2 },
+            { q: "นักวิศวกรที่ดี เมื่อทดลองรถลูกโป่งแล้ววิ่งไม่ไป ควรทำอย่างไร?", opts: ["ยอมแพ้และเลิกทำ", "ค้นหาสาเหตุและปรับปรุงแก้ไข", "บอกเพื่อนว่ารถเสีย", "เปลี่ยนไปเล่นอย่างอื่น"], ans: 1 },
+            { q: "การชักเย่อ เป็นการออกแรงชนิดใด?", opts: ["แรงผลัก", "แรงดึง", "แรงเสียดทาน", "แรงลอยตัว"], ans: 1 },
+            { q: "ข้อใดไม่เกี่ยวข้องกับ 'การเคลื่อนที่' ?", opts: ["รถกำลังวิ่ง", "ใบไม้ร่วง", "หนังสือนอนอยู่บนโต๊ะ", "นกกำลังบิน"], ans: 2 },
+            { q: "แรงมีหน่วยวัดเป็นอะไร?", opts: ["กิโลกรัม", "นิวตัน", "เมตร", "ลิตร"], ans: 1 },
+            { q: "เซอร์ ไอแซก นิวตัน ค้นพบแรงชนิดใด?", opts: ["แรงดันอากาศ", "แรงแม่เหล็ก", "แรงโน้มถ่วงของโลก", "แรงไฟฟ้าสถิต"], ans: 2 },
+            { q: "ถ้าเราเป่าลูกโป่งแล้วปล่อยมือโดยไม่มัดปาก ลูกโป่งจะเคลื่อนที่ไปทางไหน?", opts: ["ทิศทางเดียวกับลมที่พ่นออก", "ทิศทางตรงข้ามกับลมที่พ่นออก", "ตกลงพื้นทันที", "ลอยขึ้นตรงๆ เสมอ"], ans: 1 },
+            { q: "ปัจจัยใดไม่มีผลต่อความเร็วของรถพลังลูกโป่ง?", opts: ["ขนาดของลูกโป่ง", "น้ำหนักของรถ", "สีของลูกโป่ง", "ความฝืดของล้อ"], ans: 2 },
+            { q: "การลากกล่องบนพื้นผิวใด ต้องใช้แรงมากที่สุด?", opts: ["พื้นน้ำแข็ง", "พื้นกระจก", "พื้นทราย", "พื้นไม้ขัดมัน"], ans: 2 },
+            { q: "แรงเสียดทานมีประโยชน์ในเรื่องใด?", opts: ["ช่วยให้รถเบรกและหยุดได้", "ช่วยให้เครื่องยนต์ทำงานลื่นไหล", "ทำให้รองเท้าขาดเร็วขึ้น", "ทำให้ลากของได้ง่ายขึ้น"], ans: 0 },
+            { q: "รถพลังลูกโป่ง เป็นการนำหลักการใดมาใช้ประโยชน์?", opts: ["แรงกิริยา เท่ากับ แรงปฏิกิริยา", "วัตถุที่มีมวลมากจะหนักมาก", "น้ำไหลจากที่สูงลงที่ต่ำ", "ขั้วแม่เหล็กต่างกันจะดูดกัน"], ans: 0 },
+            { q: "ส่วนใดของรถพลังลูกโป่งที่ทำหน้าที่ลดแรงเสียดทานขณะเคลื่อนที่?", opts: ["ตัวรถ", "ลูกโป่ง", "หลอดเป่า", "ล้อรถ"], ans: 3 },
+            { q: "การเข็นรถเข็นในห้างสรรพสินค้า เป็นการใช้แรงชนิดใด?", opts: ["แรงดึง", "แรงผลัก", "แรงลอยตัว", "แรงแม่เหล็ก"], ans: 1 },
+            { q: "ข้อใดคือลักษณะของวัตถุที่มีรูปร่าง 'เพรียวลม' (Aerodynamic)?", opts: ["เป็นทรงสี่เหลี่ยมลูกบาศก์", "ผิวขรุขระมีรอยบุบ", "ด้านหน้ามน ด้านหลังเรียวแหลม", "มีน้ำหนักมาก"], ans: 2 },
+            { q: "รูปร่างเพรียวลม มีผลดีต่อรถพลังลูกโป่งอย่างไร?", opts: ["ทำให้จุอากาศได้มากขึ้น", "ลดแรงต้านของอากาศ", "เพิ่มแรงเสียดทานที่ล้อ", "ทำให้รถมีน้ำหนักเพิ่มขึ้น"], ans: 1 },
+            { q: "ทำไมล้อรถจึงต้องมีรูปร่างกลม?", opts: ["เพื่อความสวยงาม", "เพื่อลดแรงเสียดทานขณะกลิ้ง", "เพื่อให้เพิ่มแรงต้านอากาศ", "เพื่อประหยัดวัสดุ"], ans: 1 },
+            { q: "การออกแบบเชิงวิศวกรรม ขั้นตอนแรกคืออะไร?", opts: ["ลงมือสร้างชิ้นงาน", "ระบุปัญหาหรือความต้องการ", "ทดสอบการทำงาน", "นำเสนอผลงาน"], ans: 1 },
+            { q: "หากล้อรถพลังลูกโป่งฝืดเกินไป รถจะเป็นอย่างไร?", opts: ["วิ่งได้เร็วขึ้น", "วิ่งได้ไกลขึ้น", "เคลื่อนที่ช้าหรือหยุดนิ่ง", "ลูกโป่งจะแตก"], ans: 2 },
+            { q: "วัสดุใดเหมาะสำหรับทำเพลาล้อรถพลังลูกโป่งเพื่อให้ลื่นที่สุด?", opts: ["ไม้เสียบลูกชิ้นกับหลอดพลาสติก", "ยางวงกับดินน้ำมัน", "กระดาษทรายพับ", "เชือกฟาง"], ans: 0 },
+            { q: "แรงดันอากาศภายในลูกโป่ง มาจากไหน?", opts: ["ลมจากภายนอกพัดเข้ามา", "อากาศที่เราเป่าเข้าไปสะสมอยู่", "แรงโน้มถ่วงดึงดูดไว้", "เกิดจากความร้อนของลูกโป่ง"], ans: 1 },
+            { q: "การใช้หลอดดูดน้ำขนาดใหญ่ติดกับลูกโป่ง มีผลอย่างไร?", opts: ["ลมออกช้า รถวิ่งนานขึ้นแต่ช้า", "ลมออกเร็ว รถพุ่งตัวเร็วแต่สั้น", "ลูกโป่งจะแตกง่าย", "ไม่มีผลใดๆ"], ans: 1 },
+            { q: "การบีบยาสีฟัน เป็นการใช้แรงชนิดใด?", opts: ["แรงดึง", "แรงผลัก (บีบ)", "แรงเสียดทาน", "แรงลอยตัว"], ans: 1 }
+        ];
+
+        let gameQuestions = [];
+        let currentQuestionIndex = 0;
+        let score = 100;
+        let mistakes = 0;
+        let isAnswering = false;
+        let gameState = 'MENU';
+
+        const colors = [
+            ["from-red-400", "to-red-700", "#dc2626"],
+            ["from-blue-400", "to-blue-700", "#2563eb"],
+            ["from-green-400", "to-green-700", "#16a34a"],
+            ["from-yellow-400", "to-orange-500", "#ca8a04"]
+        ];
+
+        const uiLayer = document.getElementById('uiLayer');
+        const startScreen = document.getElementById('startScreen');
+        const endScreen = document.getElementById('endScreen');
+        const qText = document.getElementById('questionText');
+        const balloonBtns = [
+            document.getElementById('btn-0'),
+            document.getElementById('btn-1'),
+            document.getElementById('btn-2'),
+            document.getElementById('btn-3')
+        ];
+        const scoreDisp = document.getElementById('scoreDisplay');
+        const qNumDisp = document.getElementById('questionNumDisplay');
+        const accDisp = document.getElementById('accuracyDisplay');
+        const mistakeDisp = document.getElementById('mistakeDisplay');
+        const feedbackText = document.getElementById('feedbackText');
+
+        let audioCtx;
+
+        function initAudio() {
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+        }
+
+        function playSound(type) {
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            osc.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            const now = audioCtx.currentTime;
+            if (type === 'correct') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(400, now);
+                osc.frequency.exponentialRampToValueAtTime(1200, now + 0.1);
+                gainNode.gain.setValueAtTime(0, now);
+                gainNode.gain.linearRampToValueAtTime(0.5, now + 0.05);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+                osc.start(now); osc.stop(now + 0.3);
+            } else if (type === 'wrong') {
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(150, now);
+                osc.frequency.exponentialRampToValueAtTime(80, now + 0.3);
+                gainNode.gain.setValueAtTime(0, now);
+                gainNode.gain.linearRampToValueAtTime(0.3, now + 0.05);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.4);
+                osc.start(now); osc.stop(now + 0.4);
+            }
+        }
+
+        function shuffle(array) {
+            let currentIndex = array.length, randomIndex;
+            while (currentIndex != 0) {
+                randomIndex = Math.floor(Math.random() * currentIndex);
+                currentIndex--;
+                [array[currentIndex], array[randomIndex]] = [array[randomIndex], array[currentIndex]];
+            }
+            return array;
+        }
+
+        function startGame() {
+            initAudio();
+            document.getElementById('loadingText').classList.remove('hidden');
+            let shuffled = shuffle([...questionBank]);
+            gameQuestions = shuffled.slice(0, 10);
+            currentQuestionIndex = 0;
+            score = 100;
+            mistakes = 0;
+            isAnswering = false;
+            updateHUD();
+            loadQuestion();
+            if (!cameraStarted) {
+                startCamera();
+            } else {
+                showGameScreen();
+            }
+        }
+
+        function showGameScreen() {
+            startScreen.classList.remove('active');
+            endScreen.classList.remove('active');
+            uiLayer.classList.remove('hidden');
+            uiLayer.style.display = 'flex';
+            gameState = 'PLAYING';
+        }
+
+        function updateHUD() {
+            scoreDisp.innerText = score;
+            qNumDisp.innerText = currentQuestionIndex + 1;
+            mistakeDisp.innerText = mistakes;
+            let totalAnswers = currentQuestionIndex + mistakes;
+            let acc = totalAnswers === 0 ? 100 : Math.round((currentQuestionIndex / totalAnswers) * 100);
+            accDisp.innerText = acc + '%';
+        }
+
+        function loadQuestion() {
+            isAnswering = false;
+            const q = gameQuestions[currentQuestionIndex];
+            qText.innerText = q.q;
+            balloonBtns.forEach((btn, idx) => {
+                btn.className = `balloon bg-gradient-to-br ${colors[idx][0]} ${colors[idx][1]}`;
+                btn.style.borderBottomColor = colors[idx][2];
+                btn.innerText = q.opts[idx];
+                btn.dataset.correct = (idx === q.ans).toString();
+            });
+        }
+
+        function handleAnswer(elementIndex) {
+            if (isAnswering || gameState !== 'PLAYING') return;
+            isAnswering = true;
+            const btn = balloonBtns[elementIndex];
+            const isCorrect = btn.dataset.correct === "true";
+            if (isCorrect) {
+                playSound('correct');
+                btn.classList.add('pop');
+                showFeedback("ถูกต้อง! 🎉", "#4ade80");
+                const rect = btn.getBoundingClientRect();
+                const x = (rect.left + rect.width / 2) / window.innerWidth;
+                const y = (rect.top + rect.height / 2) / window.innerHeight;
+                confetti({ particleCount: 100, spread: 70, origin: { x, y }, zIndex: 100 });
+                setTimeout(() => {
+                    currentQuestionIndex++;
+                    if (currentQuestionIndex < 10) { updateHUD(); loadQuestion(); }
+                    else { endGame(); }
+                }, 1500);
+            } else {
+                playSound('wrong');
+                btn.classList.add('deflate');
+                score = Math.max(0, score - 1);
+                mistakes++;
+                updateHUD();
+                showFeedback("ลองอีกครั้ง! ❌", "#f87171");
+                setTimeout(() => { isAnswering = false; btn.classList.remove('deflate'); }, 1000);
+            }
+        }
+
+        function showFeedback(text, color) {
+            feedbackText.innerText = text;
+            feedbackText.style.color = color;
+            feedbackText.classList.add('show');
+            setTimeout(() => feedbackText.classList.remove('show'), 1000);
+        }
+
+        function endGame() {
+            gameState = 'END';
+            uiLayer.style.display = 'none';
+            endScreen.classList.add('active');
+            document.getElementById('finalScore').innerText = score;
+            document.getElementById('finalMistakes').innerText = mistakes;
+            let totalAnswers = 10 + mistakes;
+            let acc = Math.round((10 / totalAnswers) * 100);
+            document.getElementById('finalAccuracy').innerText = acc + '%';
+            let rankText = "", rankColor = "";
+            if (score >= 90) { rankText = "🏆 นักวิทยาศาสตร์อัจฉริยะ"; rankColor = "#fde047"; }
+            else if (score >= 80) { rankText = "🚀 นักสำรวจแรงยอดเยี่ยม"; rankColor = "#67e8f9"; }
+            else if (score >= 70) { rankText = "⚙️ วิศวกรรุ่นเยาว์"; rankColor = "#86efac"; }
+            else if (score >= 60) { rankText = "🎈 นักเรียนพลังลูกโป่ง"; rankColor = "#f9a8d4"; }
+            else { rankText = "💪 ลองอีกครั้ง สู้ๆ!"; rankColor = "#fca5a5"; }
+            const rankEl = document.getElementById('rankDisplay');
+            rankEl.innerText = rankText;
+            rankEl.style.color = rankColor;
+            var duration = 3 * 1000;
+            var animationEnd = Date.now() + duration;
+            var defaults = { startVelocity: 30, spread: 360, ticks: 60, zIndex: 100 };
+            var interval = setInterval(function() {
+                var timeLeft = animationEnd - Date.now();
+                if (timeLeft <= 0) return clearInterval(interval);
+                var particleCount = 50 * (timeLeft / duration);
+                confetti(Object.assign({}, defaults, { particleCount, origin: { x: Math.random(), y: Math.random() - 0.2 } }));
+            }, 250);
+        }
+
+        // AR Hand Tracking
+        const videoElement = document.getElementById('videoElement');
+        const canvasElement = document.getElementById('outputCanvas');
+        const canvasCtx = canvasElement.getContext('2d');
+
+        let cameraStarted = false;
+        let hoveredElementIndex = -1;
+        let hoverStartTime = 0;
+        const HOVER_THRESHOLD = 1000;
+
+        function resizeCanvas() {
+            canvasElement.width = window.innerWidth;
+            canvasElement.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        const hands = new Hands({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+        });
+        hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.7, minTrackingConfidence: 0.7 });
+        hands.onResults(onResults);
+
+        function startCamera() {
+            const camera = new Camera(videoElement, {
+                onFrame: async () => { await hands.send({image: videoElement}); },
+                width: 1280, height: 720
+            });
+            camera.start().then(() => { cameraStarted = true; showGameScreen(); });
+        }
+
+        function onResults(results) {
+            canvasCtx.save();
+            canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0 && gameState === 'PLAYING') {
+                const landmarks = results.multiHandLandmarks[0];
+                drawConnectors(canvasCtx, landmarks, HAND_CONNECTIONS, {color: '#22d3ee', lineWidth: 3});
+                drawLandmarks(canvasCtx, landmarks, {color: '#fde047', lineWidth: 1, radius: 3});
+                const indexFingerTip = landmarks[8];
+                const pointerX = (1 - indexFingerTip.x) * canvasElement.width;
+                const pointerY = indexFingerTip.y * canvasElement.height;
+                canvasCtx.beginPath();
+                canvasCtx.arc(pointerX, pointerY, 15, 0, 2 * Math.PI);
+                canvasCtx.fillStyle = 'rgba(253, 224, 71, 0.8)';
+                canvasCtx.shadowBlur = 20;
+                canvasCtx.shadowColor = '#fde047';
+                canvasCtx.fill();
+                canvasCtx.shadowBlur = 0;
+                checkCollision(pointerX, pointerY);
+            } else {
+                resetHover();
+            }
+            canvasCtx.restore();
+        }
+
+        function checkCollision(px, py) {
+            if (isAnswering) return;
+            let foundCollision = false;
+            const currentTime = Date.now();
+            for (let i = 0; i < 4; i++) {
+                const rect = balloonBtns[i].getBoundingClientRect();
+                if (px >= rect.left && px <= rect.right && py >= rect.top && py <= rect.bottom) {
+                    foundCollision = true;
+                    if (hoveredElementIndex !== i) {
+                        resetHover();
+                        hoveredElementIndex = i;
+                        hoverStartTime = currentTime;
+                        balloonBtns[i].classList.add('hovered');
+                    } else {
+                        const elapsed = currentTime - hoverStartTime;
+                        drawLoadingRing(px, py, elapsed / HOVER_THRESHOLD);
+                        if (elapsed >= HOVER_THRESHOLD) { handleAnswer(i); resetHover(); }
+                    }
+                    break;
+                }
+            }
+            if (!foundCollision) resetHover();
+        }
+
+        function drawLoadingRing(x, y, progress) {
+            canvasCtx.beginPath();
+            canvasCtx.arc(x, y, 30, -Math.PI / 2, (-Math.PI / 2) + (2 * Math.PI * progress));
+            canvasCtx.strokeStyle = '#4ade80';
+            canvasCtx.lineWidth = 6;
+            canvasCtx.lineCap = 'round';
+            canvasCtx.stroke();
+        }
+
+        function resetHover() {
+            if (hoveredElementIndex !== -1) {
+                balloonBtns[hoveredElementIndex].classList.remove('hovered');
+                hoveredElementIndex = -1;
+            }
+            hoverStartTime = 0;
+        }
+
+        balloonBtns.forEach((btn, idx) => {
+            btn.addEventListener('mousedown', () => {
+                if (gameState === 'PLAYING') handleAnswer(idx);
+            });
+        });
+
+        document.getElementById('startBtn').addEventListener('click', startGame);
+        document.getElementById('restartBtn').addEventListener('click', startGame);
+    </script>
+</body>
+</html>
